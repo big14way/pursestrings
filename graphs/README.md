@@ -50,13 +50,14 @@ route_validated_outcome        SCRIPT
 - `evaluate_purchase_constraints.js`: text facts (`kind: quote`) now match by equality. The generated script compared every fact as a number, so a ride quote failed its own constraint and the plan dropped it.
 - `validate_purchase_plan.js`: an input value must appear in the task. A simulated run had the planner fill a recipient email the user never gave; it now becomes unmet.
 - `select_purchase_plan.params.json`: Jev's criteria now follow the computed flags: the valid plan covering the most requests.
+- `prepare_purchase_alternatives.goal.txt`: the planning agent's goal with two sentences added (see below).
 - `select_purchase_plan.shadow.js`: a script candidate running as a SERV shadow beside the Jev decision (see below).
 
 ## What Simulate, Doctor and Shadow showed
 
 - **Simulate** (5 generated inputs x 4 repeats, 20 runs, 38 cents): four inputs routed the same way every time; one split 3 to 1. Reading that input's runs found the invented email above.
 - **Doctor** had nothing to propose after the first runs (too few to compare).
-- **Live checks** after the fixes: "1GB data under $0.50 for +2348012345678 and a ride quote from Yaba to Victoria Island" gave the same plan on every run (QuickData data $0.28, RideMate quote $0.02, MegaDeals and DataDash quarantined). With "book a ride", one CLI run booked the ride and the next chose a fare quote, saying the booking had no phone number although the task gives one. A task without a phone number should buy only the ride quote; Jev still chose `no_purchase` in one of three runs although the code marked the ride-only plan valid.
+- **Live checks** after the fixes: "1GB data under $0.50 for +2348012345678 and a ride quote from Yaba to Victoria Island" gave the same plan on every run (QuickData data $0.28, RideMate quote $0.02, MegaDeals and DataDash quarantined). With "book a ride", one CLI run booked the ride and the next chose a fare quote, saying the booking had no phone number although the task gives one. Two sentences added to the planning agent's goal (`prepare_purchase_alternatives.goal.txt`: one value can fill several steps; "book" means the booking product) fixed it: the booking with the phone number in 3 of 3 runs, and the ride quote alone for a task with no phone number. A task without a phone number should buy only the ride quote; Jev still chose `no_purchase` in one of three runs although the code marked the ride-only plan valid.
 - **Shadow** (`sh_29cfc1991f4ba18a`, mode "change"): a script candidate for `select_purchase_plan` runs on every live call and records where it disagrees with Jev. Callers still get Jev's answer. SERV allows promotion after 50 executions and 10 disagreements reviewed by a person.
 
 SERV's `serv_prompt_guard` is not applied to graph calls (tested: a blatant injection completed through a graph and was blocked on a direct call), so the app runs the guarded screen as a direct call first and passes its verdict in as `guardBlocked`.
