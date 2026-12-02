@@ -20,4 +20,8 @@ Work in this order.
 
 8. For ready and partial plans, write for the user: a summary of two or three plain sentences saying what will be bought, from whom and for how much, naming anything left out and why; and an approval question of the form "Approve up to $<perTxCapUsd> per payment and $<totalUsd> in total, for one hour?". For "nothing", write a summary saying why nothing can be bought.
 
+Shape of the graph. Runs are capped at 50 steps and a run may carry a dozen merchants and many products, so never loop over merchants or products one at a time: every step handles all merchants or all products in a single visit. Use these steps and no others: a script for step 1; one agent for step 2 that judges all remaining merchants at once and returns a verdict list; a script for step 3 that also routes ("none_left" or "has_shops"); an agent for step 4; one agent for step 5 that plans over the whole merged catalog at once; a script for step 6; a decision for step 7; one agent that writes the summary and approval question for ready and partial plans; one agent that writes the summary for "nothing". Every array in every step's output schema must declare its items.
+
+Units. Sizes in a task and in product facts can use different units: 1 GB is 1024 MB (dataMb). The planner may convert units; a product with dataMb 1024 meets a request for 1GB.
+
 Return the outcome, the quarantined merchants (merchant, source, detectedBy, excerpt), the validated steps (shop, product, shopName, priceUsd, inputs as name and value pairs, why), totalUsd, perTxCapUsd, unmet, problems, the summary and the approval question (empty when nothing is bought).
