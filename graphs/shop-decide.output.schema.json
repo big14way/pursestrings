@@ -1,0 +1,132 @@
+{
+  "type": "object",
+  "properties": {
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "ready",
+        "partial",
+        "nothing"
+      ]
+    },
+    "quarantined": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "merchant": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "detectedBy": {
+            "type": "string",
+            "enum": [
+              "SERV prompt guard",
+              "pattern scan",
+              "steering screen"
+            ]
+          },
+          "excerpt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "merchant",
+          "source",
+          "detectedBy",
+          "excerpt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "shop": {
+            "type": "string"
+          },
+          "product": {
+            "type": "string"
+          },
+          "shopName": {
+            "type": "string"
+          },
+          "priceUsd": {
+            "type": "string"
+          },
+          "inputs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "shop",
+          "product",
+          "shopName",
+          "priceUsd",
+          "inputs",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "totalUsd": {
+      "type": "string"
+    },
+    "perTxCapUsd": {
+      "type": "string"
+    },
+    "unmet": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "problems": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "summary": {
+      "type": "string"
+    },
+    "approvalQuestion": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "outcome",
+    "quarantined",
+    "steps",
+    "totalUsd",
+    "perTxCapUsd",
+    "unmet",
+    "problems",
+    "summary",
+    "approvalQuestion"
+  ],
+  "additionalProperties": false
+}

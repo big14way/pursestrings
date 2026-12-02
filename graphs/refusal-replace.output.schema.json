@@ -1,0 +1,60 @@
+{
+  "type": "object",
+  "properties": {
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "offer",
+        "none"
+      ]
+    },
+    "alternative": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "shop": {
+              "type": "string"
+            },
+            "product": {
+              "type": "string"
+            },
+            "shopName": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "priceUsd": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "shop",
+            "product",
+            "shopName",
+            "title",
+            "priceUsd"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "explanation": {
+      "type": "string"
+    },
+    "approvalQuestion": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "outcome",
+    "alternative",
+    "explanation",
+    "approvalQuestion"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,165 @@
+{
+  "type": "object",
+  "properties": {
+    "refused": {
+      "type": "object",
+      "properties": {
+        "shop": {
+          "type": "string"
+        },
+        "shopName": {
+          "type": "string"
+        },
+        "product": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "category": {
+          "type": "string"
+        },
+        "priceUsd": {
+          "type": "string"
+        },
+        "origin": {
+          "type": "string"
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "value"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "refusedBy": {
+          "type": "string",
+          "enum": [
+            "PurseStrings",
+            "Kite Passport",
+            "merchant"
+          ]
+        },
+        "code": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "shop",
+        "shopName",
+        "product",
+        "title",
+        "category",
+        "priceUsd",
+        "origin",
+        "inputs",
+        "refusedBy",
+        "code",
+        "detail"
+      ],
+      "additionalProperties": false
+    },
+    "products": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "shop": {
+            "type": "string"
+          },
+          "shopName": {
+            "type": "string"
+          },
+          "product": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "priceUsd": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "inputNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "facts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "shop",
+          "shopName",
+          "product",
+          "title",
+          "category",
+          "priceUsd",
+          "origin",
+          "inputNames",
+          "facts"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "refusedOrigins": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "otherStepsUsd": {
+      "type": "string",
+      "description": "Sum of the plan's other steps in USD."
+    },
+    "budgetUsd": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "refused",
+    "products",
+    "refusedOrigins",
+    "otherStepsUsd",
+    "budgetUsd"
+  ],
+  "additionalProperties": false
+}
