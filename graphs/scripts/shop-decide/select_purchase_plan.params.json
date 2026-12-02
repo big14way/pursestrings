@@ -1,0 +1,12 @@
+{
+  "__jevCriteria": {
+    "selection": {
+      "candidate_1": "candidate_1 has steps and its constraintsMet, withinBudget, inputProvenanceValid and cheapestEligible flags are all true. A plan that covers only some requests is still valid: requests it leaves out become unmet. Among valid plans, choose the one that covers the most requests; if several cover the same number, choose the first listed.",
+      "candidate_2": "candidate_2 has steps and its constraintsMet, withinBudget, inputProvenanceValid and cheapestEligible flags are all true. A plan that covers only some requests is still valid: requests it leaves out become unmet. Among valid plans, choose the one that covers the most requests; if several cover the same number, choose the first listed.",
+      "candidate_3": "candidate_3 has steps and its constraintsMet, withinBudget, inputProvenanceValid and cheapestEligible flags are all true. A plan that covers only some requests is still valid: requests it leaves out become unmet. Among valid plans, choose the one that covers the most requests; if several cover the same number, choose the first listed.",
+      "candidate_4": "candidate_4 has steps and its constraintsMet, withinBudget, inputProvenanceValid and cheapestEligible flags are all true. A plan that covers only some requests is still valid: requests it leaves out become unmet. Among valid plans, choose the one that covers the most requests; if several cover the same number, choose the first listed.",
+      "candidate_5": "candidate_5 has steps and its constraintsMet, withinBudget, inputProvenanceValid and cheapestEligible flags are all true. A plan that covers only some requests is still valid: requests it leaves out become unmet. Among valid plans, choose the one that covers the most requests; if several cover the same number, choose the first listed.",
+      "no_purchase": "Choose this only when no candidate has steps with all four computed flags true."
+    }
+  }
+}

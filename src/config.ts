@@ -15,6 +15,12 @@ export interface Config {
     /** Cheaper model for one-sentence explanations and probes. */
     fastModel: string;
     cache: boolean;
+    /**
+     * SERV graphs (Graph Sharding) that run the decisions when set: shop-decide screens
+     * the merchants and plans, refusal-replace finds a replacement after a refusal.
+     * Undefined means the step-by-step calls. Payments always stay in code.
+     */
+    graphs: { decide: string | undefined; replace: string | undefined };
   };
   kpass: {
     mode: KpassMode;
@@ -31,6 +37,9 @@ export interface Config {
 export const SERV_BASE_URL = "https://inference-api.openserv.ai/v1";
 export const DEFAULT_PLANNER_MODEL = "claude-sonnet-5-serv-kronos";
 export const DEFAULT_FAST_MODEL = "claude-haiku-4.5";
+/** The published PurseStrings graphs in the SERV console (see graphs/README.md). */
+export const DEFAULT_DECIDE_GRAPH = "gr_b058daafabc4f18d";
+export const DEFAULT_REPLACE_GRAPH = "gr_7587866328587bc0";
 /** kpass documents a 5 minute ceiling for paid calls; leave headroom above it. */
 export const DEFAULT_KPASS_TIMEOUT_MS = 330_000;
 
@@ -92,6 +101,14 @@ export function loadConfig(options: LoadConfigOptions = {}): Config {
   const timeoutMs = timeoutRaw ? Number(timeoutRaw) : DEFAULT_KPASS_TIMEOUT_MS;
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error("KPASS_TIMEOUT_MS must be a positive number of milliseconds");
 
+  // SERV_GRAPHS=on uses the published graphs; SERV_DECIDE_GRAPH / SERV_REPLACE_GRAPH pick others.
+  const graphsOn = pick(env.SERV_GRAPHS, ["on", "off", "1", "0"] as const, "off", "SERV_GRAPHS");
+  const graphId = (raw: string | undefined, fallback: string, name: string): string | undefined => {
+    const value = raw?.trim() || (graphsOn === "on" || graphsOn === "1" ? fallback : undefined);
+    if (value !== undefined && !/^gr_[A-Za-z0-9]+$/.test(value)) throw new Error(`${name} must be a graph id like gr_… (got "${value}")`);
+    return value;
+  };
+
   return {
     serv: {
       mode: servMode,
@@ -100,6 +117,10 @@ export function loadConfig(options: LoadConfigOptions = {}): Config {
       plannerModel: env.SERV_PLANNER_MODEL?.trim() || DEFAULT_PLANNER_MODEL,
       fastModel: env.SERV_FAST_MODEL?.trim() || DEFAULT_FAST_MODEL,
       cache: env.SERV_CACHE !== "0",
+      graphs: {
+        decide: graphId(env.SERV_DECIDE_GRAPH, DEFAULT_DECIDE_GRAPH, "SERV_DECIDE_GRAPH"),
+        replace: graphId(env.SERV_REPLACE_GRAPH, DEFAULT_REPLACE_GRAPH, "SERV_REPLACE_GRAPH"),
+      },
     },
     kpass: { mode: kpassMode, bin, baseURL: env.KPASS_BASE_URL?.trim() || undefined, timeoutMs },
     stateDir: resolve(cwd, env.PURSESTRINGS_STATE_DIR?.trim() || ".pursestrings"),

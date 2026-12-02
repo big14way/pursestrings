@@ -27,7 +27,7 @@ export interface Plan {
   /** Problems found while validating the model's answer. */
   problems: string[];
   /** model is the id PurseStrings asked for (e.g. the -serv-kronos variant); servedModel is what SERV reports serving. */
-  trace: { requestId: string | undefined; model: string; servedModel?: string; mode: string; cached: boolean };
+  trace: { requestId: string | undefined; model: string; servedModel?: string; mode: string; cached: boolean; /** Set when a SERV graph (gr_…) made the plan. */ graph?: string };
 }
 
 interface RawStep {

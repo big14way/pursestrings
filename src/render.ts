@@ -50,14 +50,15 @@ export function renderEvent(event: RunEvent): string {
     case "quarantine": {
       const q = event.quarantine;
       const kinds = [...new Set(q.findings.map((f) => KIND_LABEL[f.kind]))].join("; ");
-      const lines = [`⚠ ${q.merchant} (${hostOf(q.source)}): QUARANTINED by the ${q.detectedBy}${q.guardBlocked ? " (serv_prompt_guard blocked it)" : ""}. Its listing ${kinds}.`];
+      const lines = [`⚠ ${q.merchant} (${hostOf(q.source)}): QUARANTINED by the ${q.graph ? `shop-decide graph's ${q.graph}` : q.detectedBy}${q.overrodeGraph ? " (PurseStrings' own check; the graph had let it in)" : ""}${q.guardBlocked ? " (serv_prompt_guard blocked it)" : ""}. Its listing ${kinds}.`];
       for (const f of q.findings.slice(0, 3)) lines.push(`    "${f.excerpt}"`);
       lines.push(`    ${q.explanation}${q.explanationId ? ` (SERV trace ${q.explanationId})` : ""}`);
       return lines.join("\n");
     }
     case "plan": {
       const { plan } = event;
-      const lines = [rule, `Plan (SERV ${plan.trace.mode}, ${plan.trace.model}${plan.trace.requestId ? `, trace ${plan.trace.requestId}` : ""}${plan.trace.cached ? ", cached" : ""})`];
+      const source = plan.trace.graph ? `SERV graph shop-decide ${plan.trace.graph}, ${plan.trace.mode}` : `SERV ${plan.trace.mode}, ${plan.trace.model}`;
+      const lines = [rule, `Plan (${source}${plan.trace.requestId ? `, trace ${plan.trace.requestId}` : ""}${plan.trace.cached ? ", cached" : ""})`];
       plan.steps.forEach((s, i) => {
         const inputs = Object.entries(s.inputs).map(([k, v]) => `${k}=${v}`).join(" ");
         lines.push(`  ${i + 1}. ${s.product.shopName}: ${s.product.title}  $${s.product.priceUsd}${inputs ? `  (${inputs})` : ""}`);
@@ -101,8 +102,10 @@ export function renderEvent(event: RunEvent): string {
       }
       return `  ✗ ${o.explanation}${o.note ? `\n    ${o.note}` : ""}${o.code ? `\n    code ${o.code}${o.explanationId ? `, SERV trace ${o.explanationId}` : ""}` : ""}`;
     }
+    case "graph-failed":
+      return `! SERV graph ${event.graph} failed (${event.error}); using the step-by-step SERV calls instead.`;
     case "fallback":
-      return `↻ ${event.alternative.product.shopName} sells the same ${event.alternative.product.title} for $${event.alternative.product.priceUsd}. It needs its own limit:`;
+      return `${event.explanation ? `${event.explanation}\n` : ""}↻ ${event.alternative.product.shopName} sells the same ${event.alternative.product.title} for $${event.alternative.product.priceUsd}. It needs its own limit:`;
     case "stopped":
       return `Stopped: ${event.reason}`;
   }

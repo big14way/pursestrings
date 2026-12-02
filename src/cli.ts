@@ -138,6 +138,8 @@ async function main(argv: string[]): Promise<number> {
       toMicros(budgetUsd);
       const merchants = values.merchant?.length ? values.merchant : values.demo ? DEMO_MERCHANTS : (process.env.PURSESTRINGS_MERCHANTS?.split(",").map((m) => m.trim()).filter(Boolean) ?? [DEFAULT_MERCHANT]);
       if (values.demo) console.log(`Demo: ${merchants.length} merchants on Render (free plan: the first request may take up to a minute each). Task: ${task}`);
+      const { decide, replace } = config.serv.graphs;
+      if (decide || replace) console.log(`SERV graphs (Graph Sharding): ${[decide && `shop-decide ${decide}`, replace && `refusal-replace ${replace}`].filter(Boolean).join(", ")}${config.serv.mode === "mock" ? " (SERV is in mock mode: the graphs need live SERV, so the step-by-step mock calls run)" : ""}`);
       const ledger = new Ledger(join(config.stateDir, "ledger.jsonl"));
       const passport = createPassport(config, { preflight: createMerchantPreflight() });
       const backend = passport.mode === "live" && config.kpass.baseURL ? ` (${config.kpass.baseURL})` : passport.mode === "sim" ? " (simulator, no funds move)" : "";

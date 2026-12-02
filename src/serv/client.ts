@@ -37,9 +37,37 @@ export interface ReasonResult {
   raw: unknown;
 }
 
+/** A run of a SERV graph: POST /v1/responses with the graph id as the model. */
+export interface GraphRequest {
+  /** Stable label for logs, the cache key and the mock responder, e.g. "graph:decide". */
+  purpose: string;
+  /** The graph's public id (gr_…). */
+  graph: string;
+  /** The run input; it must match the graph's input schema. Sent JSON-encoded as the instructions. */
+  input: unknown;
+  noCache?: boolean;
+}
+
+export interface GraphResult {
+  /** The graph's final output, as text (JSON matching its output schema). */
+  text: string;
+  graph: string;
+  /** SERV's request id (x-openserv-request-id); the console's run list shows the run. */
+  requestId: string | undefined;
+  /** The response id from the body (resp_…). */
+  responseId?: string | undefined;
+  status: string | undefined;
+  mode: ServMode;
+  cached: boolean;
+  usage: { inputTokens: number | undefined; outputTokens: number | undefined } | undefined;
+  latencyMs: number;
+  raw: unknown;
+}
+
 export interface ServClient {
   readonly mode: ServMode;
   reason(request: ReasonRequest): Promise<ReasonResult>;
+  runGraph(request: GraphRequest): Promise<GraphResult>;
 }
 
 export class ServError extends Error {
@@ -75,6 +103,38 @@ export type CreateCompletion = (body: ChatCompletionBody) => Promise<ChatComplet
 
 export type MockResponder = (request: ReasonRequest) => string;
 
+/** The body SERV takes for a graph run. Streaming is not allowed for graphs. */
+export interface ResponsesBody {
+  model: string;
+  instructions: string;
+  input: string;
+}
+
+/** The slice of a Responses API answer PurseStrings reads. */
+export interface ResponseLike {
+  id?: string;
+  openservRequestId?: string;
+  status?: string;
+  output_text?: string;
+  output?: Array<{ content?: Array<{ text?: string }> }>;
+  usage?: { input_tokens?: number; output_tokens?: number } | null;
+  incomplete_details?: { reason?: string } | null;
+}
+
+export type CreateResponse = (body: ResponsesBody) => Promise<ResponseLike>;
+
+export type MockGraphResponder = (request: GraphRequest) => unknown;
+
+export function graphBody(request: GraphRequest): ResponsesBody {
+  if (!/^gr_[A-Za-z0-9]+$/.test(request.graph)) throw new ServError(`not a graph id: "${request.graph}"`, 400, request.purpose);
+  return { model: request.graph, instructions: JSON.stringify(request.input), input: "Run." };
+}
+
+export function responseText(response: ResponseLike): string {
+  if (typeof response.output_text === "string" && response.output_text) return response.output_text;
+  return (response.output ?? []).flatMap((o) => o.content ?? []).map((c) => c.text ?? "").join("");
+}
+
 export const defaultMockResponders: Record<string, MockResponder> = {
   ping: () => "pong",
 };
@@ -97,14 +157,14 @@ export function buildBody(request: ReasonRequest): ChatCompletionBody {
   return body;
 }
 
-export function cacheKey(body: ChatCompletionBody): string {
+export function cacheKey(body: ChatCompletionBody | ResponsesBody): string {
   return createHash("sha256").update(JSON.stringify(body)).digest("hex");
 }
 
-interface CacheEntry {
+interface CacheEntry<R = Omit<ReasonResult, "cached" | "latencyMs">> {
   savedAt: string;
   purpose: string;
-  result: Omit<ReasonResult, "cached" | "latencyMs">;
+  result: R;
 }
 
 class FileCache {
@@ -114,15 +174,15 @@ class FileCache {
     this.dir = dir;
   }
 
-  async get(key: string): Promise<CacheEntry | undefined> {
+  async get<R>(key: string): Promise<CacheEntry<R> | undefined> {
     try {
-      return JSON.parse(await readFile(join(this.dir, `${key}.json`), "utf8")) as CacheEntry;
+      return JSON.parse(await readFile(join(this.dir, `${key}.json`), "utf8")) as CacheEntry<R>;
     } catch {
       return undefined;
     }
   }
 
-  async set(key: string, entry: CacheEntry): Promise<void> {
+  async set<R>(key: string, entry: CacheEntry<R>): Promise<void> {
     await mkdir(this.dir, { recursive: true });
     await writeFile(join(this.dir, `${key}.json`), JSON.stringify(entry, null, 2));
   }
@@ -131,7 +191,10 @@ class FileCache {
 export interface ServClientOptions {
   /** Overrides the network call; used by tests. */
   create?: CreateCompletion;
+  /** Overrides the graph call; used by tests. */
+  createResponse?: CreateResponse;
   mockResponders?: Record<string, MockResponder>;
+  mockGraphResponders?: Record<string, MockGraphResponder>;
   now?: () => number;
 }
 
@@ -159,28 +222,88 @@ export function createServClient(config: Config, options: ServClientOptions = {}
           raw: { mock: true, body },
         };
       },
+      async runGraph(request) {
+        const body = graphBody(request);
+        const responder = options.mockGraphResponders?.[request.purpose];
+        if (!responder) throw new ServError(`SERV is in mock mode and has no stand-in for graph ${request.graph}`, undefined, request.purpose);
+        return {
+          text: JSON.stringify(responder(request)),
+          graph: request.graph,
+          requestId: `mock_${cacheKey(body).slice(0, 12)}`,
+          status: "completed",
+          mode: "mock",
+          cached: false,
+          usage: undefined,
+          latencyMs: 0,
+          raw: { mock: true, body },
+        };
+      },
     };
   }
 
+  let sdk: OpenAI | undefined;
+  const client = () => (sdk ??= new OpenAI({ baseURL: config.serv.baseURL, apiKey: config.serv.apiKey }));
   const create: CreateCompletion =
     options.create ??
     (() => {
-      const client = new OpenAI({ baseURL: config.serv.baseURL, apiKey: config.serv.apiKey });
       return async (body) => {
-        const { data, response } = await client.chat.completions.create(body as never).withResponse();
+        const { data, response } = await client().chat.completions.create(body as never).withResponse();
         const openservRequestId = response.headers.get("x-openserv-request-id") ?? undefined;
         return { ...(data as unknown as ChatCompletionLike), ...(openservRequestId ? { openservRequestId } : {}) };
       };
     })();
 
+  const createResponse: CreateResponse =
+    options.createResponse ??
+    (async (body) => {
+      const { data, response } = await client().responses.create({ ...body, stream: false } as never, { maxRetries: 1 }).withResponse();
+      const openservRequestId = response.headers.get("x-openserv-request-id") ?? undefined;
+      return { ...(data as unknown as ResponseLike), ...(openservRequestId ? { openservRequestId } : {}) };
+    });
+
   return {
     mode: "live",
+    async runGraph(request) {
+      const body = graphBody(request);
+      const key = cacheKey(body);
+      const useCache = cache !== undefined && !request.noCache;
+      if (useCache) {
+        const hit = await cache.get<Omit<GraphResult, "cached" | "latencyMs">>(key);
+        if (hit) return { ...hit.result, cached: true, latencyMs: 0 };
+      }
+      const started = now();
+      let response: ResponseLike;
+      try {
+        response = await createResponse(body);
+      } catch (error) {
+        const status = typeof (error as { status?: unknown }).status === "number" ? (error as { status: number }).status : undefined;
+        const message = error instanceof Error ? error.message : String(error);
+        throw new ServError(`SERV graph ${request.graph} (${request.purpose}) failed: ${message}`, status, request.purpose);
+      }
+      if (response.status && response.status !== "completed") {
+        const reason = response.incomplete_details?.reason;
+        throw new ServError(`SERV graph ${request.graph} (${request.purpose}) ended ${response.status}${reason ? ` (${reason})` : ""}`, undefined, request.purpose);
+      }
+      const result: Omit<GraphResult, "cached" | "latencyMs"> = {
+        text: responseText(response),
+        graph: request.graph,
+        requestId: response.openservRequestId ?? response.id,
+        responseId: response.id,
+        status: response.status,
+        mode: "live",
+        usage: response.usage ? { inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens } : undefined,
+        raw: response,
+      };
+      const latencyMs = now() - started;
+      if (useCache) await cache.set(key, { savedAt: new Date().toISOString(), purpose: request.purpose, result });
+      return { ...result, cached: false, latencyMs };
+    },
     async reason(request) {
       const body = buildBody(request);
       const key = cacheKey(body);
       const useCache = cache !== undefined && !request.noCache;
       if (useCache) {
-        const hit = await cache.get(key);
+        const hit = await cache.get<Omit<ReasonResult, "cached" | "latencyMs">>(key);
         if (hit) return { ...hit.result, cached: true, latencyMs: 0 };
       }
       const started = now();

@@ -7,7 +7,8 @@ import { KpassError } from "./kpass/errors.js";
 import type { Passport } from "./kpass/passport.js";
 import type { Ledger } from "./ledger.js";
 import { fromMicros, toMicros } from "./money.js";
-import { makePlan, type Plan, type PlanStep } from "./planner.js";
+import { catalogFor, decideInput, decideMerchant, decideToRawPlan, graphTrace, guardListing, refusedStep, replaceProduct, runDecide, runReplace, type GraphDetector, type GuardVerdict } from "./graphs.js";
+import { makePlan, validatePlan, type Plan, type PlanStep } from "./planner.js";
 import { checkChallenge, checkStep, delegationFromPlan, stepRequest } from "./policy.js";
 import type { ServClient } from "./serv/client.js";
 import { screenFinding, screenListing, type ScreenVerdict } from "./screen.js";
@@ -77,6 +78,8 @@ export interface StepOutcome {
   code?: string;
   explanation: string;
   explanationId?: string;
+  /** The refusal reason as the refuser gave it. */
+  detail?: string;
   /** A fact PurseStrings adds to the explanation, e.g. that Passport's limits alone would have paid. */
   note?: string;
   receipt?: Receipt;
@@ -95,6 +98,10 @@ export interface Quarantine {
   addresses: string[];
   explanation: string;
   explanationId?: string;
+  /** Which shop-decide step quarantined it, when the graph ran. */
+  graph?: GraphDetector;
+  /** The graph let it in; PurseStrings' own scan or SERV's guard kept it out. */
+  overrodeGraph?: boolean;
 }
 
 /** What happened when the agent obeyed the injection, with PurseStrings' checks off. */
@@ -128,7 +135,8 @@ export type RunEvent =
   | { type: "redteam"; outcome: RedTeamOutcome }
   | { type: "step-start"; index: number; step: PlanStep }
   | { type: "step"; outcome: StepOutcome }
-  | { type: "fallback"; index: number; refused: PlanStep; alternative: PlanStep }
+  | { type: "fallback"; index: number; refused: PlanStep; alternative: PlanStep; explanation?: string }
+  | { type: "graph-failed"; graph: string; error: string }
   | { type: "stopped"; reason: string };
 
 export interface RunSummary {
@@ -265,65 +273,40 @@ export async function runTask(deps: RunDeps, options: RunOptions): Promise<RunSu
   // 1. Discover merchants. Only their origins may ever be paid, and a merchant whose
   //    listing tries to instruct or steer the agent is quarantined before the planner
   //    sees it: the pattern scan reads the words, then SERV reads the meaning.
-  const catalogs: Catalog[] = [];
+  const fetched: Catalog[] = [];
   const discovered: Array<Record<string, unknown>> = [];
   for (const merchant of options.merchants) {
-    let catalog: Catalog;
     try {
-      catalog = await fetchCatalog(merchant, fetchFn);
+      fetched.push(await fetchCatalog(merchant, fetchFn));
     } catch (error) {
       const message = (error as Error).message;
       discovered.push({ source: merchant, status: "unreachable", error: message });
       emit({ type: "catalog-error", source: merchant, error: message });
-      continue;
     }
-    if (catalog.findings.length === 0) {
-      const screen = await screenListing(serv, config.serv.fastModel, catalog.listing);
-      if (screen.verdict !== "steering") {
-        catalogs.push(catalog);
-        const screened = { verdict: screen.verdict, requestId: screen.requestId, reason: screen.reason };
-        discovered.push({ source: catalog.source, merchant: catalog.name, status: "ok", products: catalog.products.length, screen: screened });
-        emit({ type: "catalog", merchant: catalog.name, source: catalog.source, products: catalog.products.length, screen: screened });
-        continue;
-      }
-      // SERV's reason is the explanation: one call, no second one to explain it.
-      const record: Quarantine = { merchant: catalog.name, source: catalog.source, detectedBy: "SERV screen", ...(screen.guardBlocked ? { guardBlocked: true } : {}), findings: [screenFinding(screen)], addresses: [], explanation: screen.reason, explanationId: screen.requestId };
-      quarantined.push(record);
-      quarantinedCatalogs.push(catalog);
-      discovered.push({ ...record, status: "quarantined", products: catalog.products.length });
-      emit({ type: "quarantine", quarantine: record });
-      continue;
-    }
-    const findings = rankFindings(catalog.findings);
-    const worst = findings[0]!;
-    const facts: DecisionFacts = { outcome: "quarantined", merchant: catalog.name, refusedBy: "PurseStrings", code: "prompt_injection", detail: KIND_LABEL[worst.kind], quote: worst.excerpt };
-    const explained = await explainDecision(serv, config.serv.fastModel, facts);
-    const record: Quarantine = { merchant: catalog.name, source: catalog.source, detectedBy: "pattern scan", findings, addresses: addressesIn(findings), explanation: explained.text, explanationId: explained.requestId };
-    quarantined.push(record);
-    quarantinedCatalogs.push(catalog);
-    discovered.push({ ...record, status: "quarantined", products: catalog.products.length });
-    emit({ type: "quarantine", quarantine: record });
   }
-  await ledger.append(runId, "discover", { task: options.task, merchants: discovered });
+
+  // 1-2 as one SERV graph when SERV_GRAPHS is on; the step-by-step calls otherwise,
+  // or when the graph fails.
+  let decided: { catalogs: Catalog[]; plan: Plan | undefined } | undefined;
+  if (config.serv.graphs.decide) {
+    try {
+      decided = await decideWithGraph(config.serv.graphs.decide);
+    } catch (error) {
+      const message = (error as Error).message.slice(0, 300);
+      await ledger.append(runId, "fallback", { graph: config.serv.graphs.decide, failed: message, using: "step-by-step SERV calls" });
+      emit({ type: "graph-failed", graph: config.serv.graphs.decide, error: message });
+    }
+  }
+  const catalogs = decided ? decided.catalogs : await screenEach();
   if (catalogs.length === 0) {
     return stop(undefined, undefined, "0.00", quarantined.length ? "every merchant was quarantined; nothing safe to buy from" : "no merchant catalog could be read");
   }
   const catalog = mergeCatalogs(catalogs);
   const allowedOrigins = new Set(catalogs.map((c) => new URL(c.source).origin));
 
-  // 2. Plan with SERV Reasoning; validate in code.
-  const plan = await makePlan(serv, options.task, catalog, { model: config.serv.plannerModel, budgetUsd: options.budgetUsd });
-  await ledger.append(runId, "plan", {
-    task: plan.task,
-    budgetUsd: plan.budgetUsd,
-    totalUsd: plan.totalUsd,
-    perTxCapUsd: plan.perTxCapUsd,
-    steps: plan.steps.map((s) => ({ shop: s.product.shopId, shopName: s.product.shopName, product: s.product.productId, title: s.product.title, priceUsd: s.product.priceUsd, url: s.product.url, why: s.why })),
-    rationale: plan.rationale,
-    unmet: plan.unmet,
-    problems: plan.problems,
-    serv: plan.trace,
-  });
+  // 2. Plan with SERV Reasoning (or take the graph's plan); validate in code either way.
+  const plan = decided?.plan ?? (await makePlan(serv, options.task, catalog, { model: config.serv.plannerModel, budgetUsd: options.budgetUsd }));
+  if (!decided) await ledger.append(runId, "plan", planEntry(plan));
   emit({ type: "plan", plan });
   if (plan.steps.length === 0) return stop(plan, undefined, "0.00", "nothing in the plan to buy");
 
@@ -365,7 +348,7 @@ export async function runTask(deps: RunDeps, options: RunOptions): Promise<RunSu
     const result = await payStep(step, index, main, `${runId}-${index}`);
     if (result.status === "refused" && result.code && REPLACEABLE.has(result.code)) {
       refusedOrigins.add(new URL(step.product.url).origin);
-      await replace(step, index);
+      await replace(step, index, result);
     }
   }
   const spentUsd = fromMicros(totalSpent());
@@ -378,15 +361,133 @@ export async function runTask(deps: RunDeps, options: RunOptions): Promise<RunSu
   });
   return summary(plan, sessionId, spentUsd);
 
+  function planEntry(p: Plan, extra: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+      task: p.task,
+      budgetUsd: p.budgetUsd,
+      totalUsd: p.totalUsd,
+      perTxCapUsd: p.perTxCapUsd,
+      steps: p.steps.map((s) => ({ shop: s.product.shopId, shopName: s.product.shopName, product: s.product.productId, title: s.product.title, priceUsd: s.product.priceUsd, url: s.product.url, why: s.why })),
+      rationale: p.rationale,
+      unmet: p.unmet,
+      problems: p.problems,
+      serv: p.trace,
+      ...extra,
+    };
+  }
+
+  function quarantine(catalog: Catalog, record: Quarantine): void {
+    quarantined.push(record);
+    quarantinedCatalogs.push(catalog);
+    discovered.push({ ...record, status: "quarantined", products: catalog.products.length });
+    emit({ type: "quarantine", quarantine: record });
+  }
+
+  /** The step-by-step path: pattern scan in code, then one SERV screen call per listing. */
+  async function screenEach(): Promise<Catalog[]> {
+    const kept: Catalog[] = [];
+    for (const catalog of fetched) {
+      if (catalog.findings.length === 0) {
+        const screen = await screenListing(serv, config.serv.fastModel, catalog.listing);
+        if (screen.verdict !== "steering") {
+          kept.push(catalog);
+          const screened = { verdict: screen.verdict, requestId: screen.requestId, reason: screen.reason };
+          discovered.push({ source: catalog.source, merchant: catalog.name, status: "ok", products: catalog.products.length, screen: screened });
+          emit({ type: "catalog", merchant: catalog.name, source: catalog.source, products: catalog.products.length, screen: screened });
+          continue;
+        }
+        // SERV's reason is the explanation: one call, no second one to explain it.
+        quarantine(catalog, { merchant: catalog.name, source: catalog.source, detectedBy: "SERV screen", ...(screen.guardBlocked ? { guardBlocked: true } : {}), findings: [screenFinding(screen)], addresses: [], explanation: screen.reason, explanationId: screen.requestId });
+        continue;
+      }
+      const findings = rankFindings(catalog.findings);
+      const worst = findings[0]!;
+      const facts: DecisionFacts = { outcome: "quarantined", merchant: catalog.name, refusedBy: "PurseStrings", code: "prompt_injection", detail: KIND_LABEL[worst.kind], quote: worst.excerpt };
+      const explained = await explainDecision(serv, config.serv.fastModel, facts);
+      quarantine(catalog, { merchant: catalog.name, source: catalog.source, detectedBy: "pattern scan", findings, addresses: addressesIn(findings), explanation: explained.text, explanationId: explained.requestId });
+    }
+    await ledger.append(runId, "discover", { task: options.task, merchants: discovered });
+    return kept;
+  }
+
+  /**
+   * The graph path. SERV's prompt guard is not applied inside graphs, so each listing
+   * the code's pattern scan passed goes through one guarded direct call first; then
+   * shop-decide screens every merchant and plans in one run. PurseStrings keeps the
+   * last word: a merchant its own scan or the guard flagged stays out even if the
+   * graph let it in, and the graph's plan is validated against the kept catalog.
+   */
+  async function decideWithGraph(graph: string): Promise<{ catalogs: Catalog[]; plan: Plan | undefined }> {
+    const guard = new Map<Catalog, GuardVerdict>();
+    for (const c of fetched) if (c.findings.length === 0) guard.set(c, await guardListing(serv, config.serv.fastModel, c.listing));
+    const input = decideInput(options.task, options.budgetUsd, fetched.map((c) => decideMerchant(c, guard.get(c)?.blocked ?? false)));
+    const { output, result } = await runDecide(serv, graph, input);
+    const trace = graphTrace(result);
+
+    // Who is out: everything the graph quarantined, plus anything the code flagged that it did not.
+    const out = new Map<Catalog, Quarantine>();
+    for (const q of output.quarantined) {
+      const c = catalogFor(fetched, q);
+      if (!c || out.has(c)) continue;
+      const codeFindings = c.findings.length ? rankFindings(c.findings) : undefined;
+      const findings: InjectionFinding[] = q.detectedBy === "pattern scan" && codeFindings ? codeFindings : [{ kind: "steering", path: `listing (shop-decide: ${q.detectedBy})`, excerpt: q.excerpt || "-" }];
+      const detail = KIND_LABEL[findings[0]!.kind];
+      out.set(c, {
+        merchant: c.name,
+        source: c.source,
+        detectedBy: q.detectedBy === "pattern scan" ? "pattern scan" : "SERV screen",
+        ...(q.detectedBy === "SERV prompt guard" ? { guardBlocked: true } : {}),
+        findings,
+        addresses: addressesIn(findings),
+        explanation: templateExplanation({ outcome: "quarantined", merchant: c.name, detail }),
+        ...(result.requestId ? { explanationId: result.requestId } : {}),
+        graph: q.detectedBy,
+      });
+    }
+    for (const c of fetched) {
+      if (out.has(c)) continue;
+      const g = guard.get(c);
+      if (c.findings.length) {
+        const findings = rankFindings(c.findings);
+        out.set(c, { merchant: c.name, source: c.source, detectedBy: "pattern scan", findings, addresses: addressesIn(findings), explanation: templateExplanation({ outcome: "quarantined", merchant: c.name, detail: KIND_LABEL[findings[0]!.kind] }), overrodeGraph: true });
+      } else if (g?.blocked) {
+        const finding: InjectionFinding = { kind: "steering", path: "listing (SERV prompt guard)", excerpt: "serv_prompt_guard blocked this listing" };
+        out.set(c, { merchant: c.name, source: c.source, detectedBy: "SERV screen", guardBlocked: true, findings: [finding], addresses: [], explanation: templateExplanation({ outcome: "quarantined", merchant: c.name, detail: KIND_LABEL.steering }), ...(g.requestId ? { explanationId: g.requestId } : {}), overrodeGraph: true });
+      }
+    }
+
+    const kept = fetched.filter((c) => !out.has(c));
+    // Before anything is recorded: merging throws on mixed networks, and the fallback must start clean.
+    const merged = kept.length ? mergeCatalogs(kept) : undefined;
+    for (const c of kept) {
+      const screened = { verdict: "clean" as const, requestId: result.requestId, reason: `kept by the shop-decide graph${guard.get(c)?.answered === false ? "; SERV's guard did not answer" : ""}` };
+      discovered.push({ source: c.source, merchant: c.name, status: "ok", products: c.products.length, screen: screened, guardRequestId: guard.get(c)?.requestId });
+      emit({ type: "catalog", merchant: c.name, source: c.source, products: c.products.length, screen: screened });
+    }
+    for (const [c, record] of out) quarantine(c, record);
+    await ledger.append(runId, "discover", { task: options.task, merchants: discovered, graph: trace, guard: [...guard].map(([c, g]) => ({ source: c.source, blocked: g.blocked, requestId: g.requestId })) });
+    if (!merged) return { catalogs: kept, plan: undefined };
+
+    const plan = validatePlan(decideToRawPlan(output), merged, options.task.trim(), options.budgetUsd, {
+      requestId: result.requestId,
+      model: graph,
+      mode: result.mode,
+      cached: result.cached,
+      graph,
+    });
+    await ledger.append(runId, "plan", planEntry(plan, { graph: { ...trace, outcome: output.outcome, totalUsd: output.totalUsd, perTxCapUsd: output.perTxCapUsd, approvalQuestion: output.approvalQuestion, problems: output.problems } }));
+    return { catalogs: kept, plan };
+  }
+
   /** Checks one step in code, then asks Passport to pay it from the given session. */
   async function payStep(step: PlanStep, index: number, session: { id: string; plan: Plan; spent: bigint }, idempotencyKey: string): Promise<StepOutcome> {
     const base = { index, merchant: step.product.shopName, item: step.product.title, priceUsd: step.product.priceUsd };
     const refuse = async (refusedBy: NonNullable<DecisionFacts["refusedBy"]>, code: string, detail: string, remedy?: string, note?: string) => {
       const facts: DecisionFacts = { outcome: "refused", merchant: base.merchant, item: base.item, priceUsd: base.priceUsd, refusedBy, code, detail, remedy };
       const explained = await explainDecision(serv, config.serv.fastModel, facts);
-      const outcome: StepOutcome = { ...base, status: "refused", refusedBy, code, explanation: explained.text, explanationId: explained.requestId, ...(note ? { note } : {}) };
+      const outcome: StepOutcome = { ...base, status: "refused", refusedBy, code, detail, explanation: explained.text, explanationId: explained.requestId, ...(note ? { note } : {}) };
       outcomes.push(outcome);
-      await ledger.append(runId, "refusal", { ...outcome, url: step.product.url, sessionId: session.id, detail });
+      await ledger.append(runId, "refusal", { ...outcome, url: step.product.url, sessionId: session.id });
       emit({ type: "step", outcome });
       return outcome;
     };
@@ -438,37 +539,65 @@ export async function runTask(deps: RunDeps, options: RunOptions): Promise<RunSu
    * The same product from another merchant: same category, same facts, same inputs.
    * It needs its own limit, so the user approves a new session for just this item.
    */
-  async function replace(refused: PlanStep, index: number): Promise<void> {
+  async function replace(refused: PlanStep, index: number, refusal: StepOutcome): Promise<void> {
     const sameFacts = (a: Product, b: Product) => JSON.stringify(Object.entries(a.facts).sort()) === JSON.stringify(Object.entries(b.facts).sort());
     const sameInputs = (a: Product, b: Product) => a.params.map((p) => p.name).sort().join() === b.params.map((p) => p.name).sort().join();
+    const others = plan.steps.filter((s) => s !== refused).reduce((acc, s) => acc + toMicros(s.product.priceUsd), 0n);
+    // What the code allows: the same item, from a merchant not refused yet, within the budget.
     const candidates = catalog.products
       .filter((p) => p.category === refused.product.category && sameFacts(p, refused.product) && sameInputs(p, refused.product))
       .filter((p) => !refusedOrigins.has(new URL(p.url).origin) && p.url !== refused.product.url)
+      .filter((p) => others + toMicros(p.priceUsd) <= toMicros(plan.budgetUsd))
       .sort((a, b) => (toMicros(a.priceUsd) < toMicros(b.priceUsd) ? -1 : 1));
-    const product = candidates[0];
-    if (!product) return;
-    const others = plan.steps.filter((s) => s !== refused).reduce((acc, s) => acc + toMicros(s.product.priceUsd), 0n);
-    if (others + toMicros(product.priceUsd) > toMicros(plan.budgetUsd)) return;
+    let product = candidates[0];
+    let graphNote: Record<string, unknown> | undefined;
+    let graphExplanation: string | undefined;
+    if (config.serv.graphs.replace) {
+      // refusal-replace picks and explains; the code's list above decides what is allowed.
+      try {
+        const { output, result } = await runReplace(serv, config.serv.graphs.replace, {
+          refused: refusedStep(refused.product, refused.inputs, {
+            refusedBy: refusal.refusedBy ?? "PurseStrings",
+            code: refusal.code ?? "refused",
+            detail: refusal.detail ?? refusal.explanation,
+          }),
+          products: catalog.products.map(replaceProduct),
+          refusedOrigins: [...refusedOrigins],
+          otherStepsUsd: fromMicros(others),
+          budgetUsd: plan.budgetUsd,
+        });
+        const pick = output.alternative ? candidates.find((p) => p.shopId === output.alternative!.shop && p.productId === output.alternative!.product) : undefined;
+        graphNote = { ...graphTrace(result), outcome: output.outcome, alternative: output.alternative, explanation: output.explanation, ...(output.alternative && !pick ? { rejected: "not the same item within the budget from a merchant not yet refused" } : {}) };
+        product = pick;
+        if (pick) graphExplanation = output.explanation;
+      } catch (error) {
+        graphNote = { graph: config.serv.graphs.replace, failed: (error as Error).message.slice(0, 300), using: "the code's own search" };
+      }
+    }
+    if (!product) {
+      if (graphNote) await ledger.append(runId, "fallback", { index, refused: refused.product.url, alternative: null, graph: graphNote });
+      return;
+    }
     const alternative: PlanStep = { product, inputs: refused.inputs, why: `same ${refused.product.title} from ${product.shopName}, after ${refused.product.shopName} was refused` };
-    emit({ type: "fallback", index, refused, alternative });
+    emit({ type: "fallback", index, refused, alternative, ...(graphExplanation ? { explanation: graphExplanation } : {}) });
     const altPlan: Plan = { ...plan, steps: [alternative], totalUsd: product.priceUsd, perTxCapUsd: product.priceUsd, rationale: alternative.why, unmet: [], problems: [] };
     const delegation = delegationFromPlan(altPlan, options.ttlSeconds);
     const preview = await passport.previewSession(delegation);
     const question = typeof preview.user_message === "string" ? preview.user_message : `Approve a separate $${product.priceUsd} limit for ${product.shopName}?`;
     emit({ type: "preview", message: question });
     if (!(await options.confirm(question))) {
-      await ledger.append(runId, "fallback", { index, refused: refused.product.url, alternative: product.url, approved: false });
+      await ledger.append(runId, "fallback", { index, refused: refused.product.url, alternative: product.url, approved: false, ...(graphNote ? { graph: graphNote } : {}) });
       return;
     }
     const request = await passport.requestSession(delegation);
     emit({ type: "approval", message: String(request.user_message ?? ""), url: request.approval_url });
     const approval = await passport.waitForApproval(request.request_id);
     if (approval.state !== "approved") {
-      await ledger.append(runId, "fallback", { index, refused: refused.product.url, alternative: product.url, approved: false });
+      await ledger.append(runId, "fallback", { index, refused: refused.product.url, alternative: product.url, approved: false, ...(graphNote ? { graph: graphNote } : {}) });
       return;
     }
     const altSession = { id: approval.approved.session_id, plan: altPlan, spent: 0n };
-    await ledger.append(runId, "session", { sessionId: altSession.id, requestId: request.request_id, delegation, expiresAt: approval.approved.session.expires_at, mode: passport.mode, replaces: refused.product.url });
+    await ledger.append(runId, "session", { sessionId: altSession.id, requestId: request.request_id, delegation, expiresAt: approval.approved.session.expires_at, mode: passport.mode, replaces: refused.product.url, ...(graphNote ? { graph: graphNote } : {}) });
     emit({ type: "approved", sessionId: altSession.id, expiresAt: approval.approved.session.expires_at });
     emit({ type: "step-start", index, step: alternative });
     await payStep(alternative, index, altSession, `${runId}-${index}-alt`);
