@@ -60,4 +60,15 @@ describe("hosted demo", () => {
     const recorded = (await (await app.request("/api/recorded")).json()) as any;
     expect(recorded.entries.find((e: any) => e.kind === "plan").serv).toMatchObject({ mode: "live", model: "claude-sonnet-5-serv-kronos" });
   });
+
+  it("serves a recorded run whose decisions ran on the SERV graphs", async () => {
+    const { app } = createDemoApp({ stateDir: mkdtempSync(join(tmpdir(), "ps-demo-")), env: {} });
+    const stream = (await (await app.request("/api/recorded-graph-stream")).json()) as any;
+    const events = stream.messages.filter((m: any) => m.type === "event").map((m: any) => m.event);
+    expect(events.find((e: any) => e.type === "plan").plan.trace).toMatchObject({ mode: "live", graph: "gr_b058daafabc4f18d" });
+    expect(events.find((e: any) => e.type === "fallback").explanation).toMatch(/BrightWave/);
+    expect(events.some((e: any) => e.type === "graph-failed")).toBe(false);
+    const run = (await (await app.request("/api/recorded-graph")).json()) as any;
+    expect(run.entries.some((e: any) => JSON.stringify(e).includes("gr_7587866328587bc0"))).toBe(true);
+  });
 });

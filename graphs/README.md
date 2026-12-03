@@ -11,6 +11,8 @@ Call a graph like a model: `POST https://inference-api.openserv.ai/v1/responses`
 
 ## Evidence without a SERV key
 
+- The hosted demo, [pursestrings-demo.onrender.com](https://pursestrings-demo.onrender.com): "Replay a run on the SERV graphs" plays back a run of the demo recorded with both graphs live. Each card names the graph that decided it, with the SERV request id (`merchant/src/demo/recorded-graph-stream.json`).
+
 - Console screenshots: [shop-decide](evidence/console-shop-decide.jpg) (with the node heatmap and its runs list) and [refusal-replace](evidence/console-refusal-replace.jpg).
 - A full `run --demo` with both graphs live, as printed: [evidence/run-demo-graphs-live.txt](evidence/run-demo-graphs-live.txt). The plan comes from `shop-decide` (SERV request `22ad797c-23c3-422d-aede-e789cf55c35d`); after QuickData's payee swap is refused, `refusal-replace` (request `99bd9345-866a-47e4-84ed-0d99cfcd45bb`) explains the refusal and offers BrightWave's identical bundle. The run's ledger entries that carry a graph trace (graph id, request id, tokens, latency) are in [evidence/run-demo-graphs-ledger.jsonl](evidence/run-demo-graphs-ledger.jsonl).
 - Model settings as the console shows them: the planner [inherits GPT-5.4 Mini](evidence/step-model-mini-prepare_purchase_alternatives.jpg), a summary writer [runs on GPT-5.4 Nano](evidence/step-model-nano-write_purchase_summary.jpg), and `select_purchase_plan` is a [Jev decision](evidence/step-jev-select_purchase_plan.jpg).

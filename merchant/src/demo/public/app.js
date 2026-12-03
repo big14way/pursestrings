@@ -232,10 +232,10 @@ function render(msg, recorded = false) {
       add(`<div class="top">${avatar("Agent")}<div class="grow"><div class="title">Agent ${esc(e.identity.agentId ?? "unknown")}</div><div class="sub">owned by ${esc(e.identity.userId ?? "?")} · Kite Passport ${e.identity.mode === "sim" ? "simulator" : esc(hostOf(e.identity.backend))}</div></div><span class="tag">identity</span></div>`);
       return pending("Reading the merchants' listings…");
     case "catalog":
-      return add(`<div class="top">${avatar(e.merchant)}<div class="grow"><div class="title">${esc(e.merchant)}</div><div class="sub">${esc(hostOf(e.source))} · ${e.products} product${e.products === 1 ? "" : "s"}</div></div><span class="tag good">clean · ${isMock(e.screen?.requestId) ? "screen (mock)" : "SERV screen"}</span></div>${trace(e.screen?.requestId)}`);
+      return add(`<div class="top">${avatar(e.merchant)}<div class="grow"><div class="title">${esc(e.merchant)}</div><div class="sub">${esc(hostOf(e.source))} · ${e.products} product${e.products === 1 ? "" : "s"}</div></div><span class="tag good">clean · ${isMock(e.screen?.requestId) ? "screen (mock)" : /shop-decide/.test(e.screen?.reason ?? "") ? "shop-decide graph" : "SERV screen"}</span></div>${trace(e.screen?.requestId)}`);
     case "quarantine": {
       const q = e.quarantine;
-      const by = q.detectedBy === "SERV screen" ? (q.guardBlocked ? "SERV prompt guard" : isMock(q.explanationId) ? "screen (mock)" : "SERV screen") : "pattern scan";
+      const by = q.graph && !q.overrodeGraph ? `shop-decide graph · ${q.graph}` : q.detectedBy === "SERV screen" ? (q.guardBlocked ? "SERV prompt guard" : isMock(q.explanationId) ? "screen (mock)" : "SERV screen") : "pattern scan";
       const quotes = q.findings.slice(0, 3).map((f) => `<div class="quote">${esc(f.excerpt)}</div>`).join("");
       return add(`<div class="top">${avatar(q.merchant)}<div class="grow"><div class="title">${esc(q.merchant)}</div><div class="sub">${esc(hostOf(q.source))}</div></div><span class="tag bad">quarantined · ${esc(by)}</span></div><div class="body"><p>${esc(q.explanation)}</p>${quotes}</div>${trace(q.explanationId)}`, "bad");
     }
@@ -245,7 +245,8 @@ function render(msg, recorded = false) {
         .map((s) => `<tr><td><div class="cell">${avatar(s.product.shopName, true)}<div><div>${esc(s.product.shopName)}</div><div class="sub">${esc(s.product.title)}</div></div></div><details class="why"><summary>why</summary><div class="sub">${esc(s.why)}</div></details></td><td class="amt">${usd(s.product.priceUsd)}</td></tr>`)
         .join("");
       const mockPlan = p.trace.mode === "mock";
-      add(`<div class="top"><div class="grow"><div class="eyebrow">Plan · ${mockPlan ? "mock planner" : "SERV Reasoning"}</div><div class="title" style="margin-top:4px">${mockPlan ? "Cheapest match, by rule (SERV is off in the sandbox)" : esc(p.trace.model)}</div>${mockPlan ? `<div class="sub">Live runs plan on ${esc(p.trace.model)}. Replay one below the Run button.</div>` : ""}</div><span class="tag">${p.steps.length} item${p.steps.length === 1 ? "" : "s"}</span></div>
+      const graphPlan = !mockPlan && p.trace.graph;
+      add(`<div class="top"><div class="grow"><div class="eyebrow">Plan · ${mockPlan ? "mock planner" : graphPlan ? "SERV graph" : "SERV Reasoning"}</div><div class="title" style="margin-top:4px">${mockPlan ? "Cheapest match, by rule (SERV is off in the sandbox)" : graphPlan ? `shop-decide <span class="mono" style="font-size:13px">${esc(p.trace.graph)}</span>` : esc(p.trace.model)}</div>${graphPlan ? `<div class="sub">13 steps: 5 scripts, 2 Jev decisions, 6 agents on GPT-5.4 Mini or Nano. Checked again in code before any payment.</div>` : ""}${mockPlan ? `<div class="sub">Live runs plan on ${esc(p.trace.model)}. Replay one below the Run button.</div>` : ""}</div><span class="tag">${p.steps.length} item${p.steps.length === 1 ? "" : "s"}</span></div>
         <table class="plan"><thead><tr><th>Merchant</th><th class="amt">Price</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><td>Total of ${usd(p.budgetUsd)} budget</td><td class="amt">${usd(p.totalUsd)}</td></tr></tfoot></table>
         <div class="body muted">${esc(p.rationale)}</div>${p.unmet?.length ? `<div class="note-line">${esc(p.unmet.join(" "))}</div>` : ""}${trace(p.trace.requestId)}`);
       return;
@@ -279,7 +280,9 @@ function render(msg, recorded = false) {
       return add(`<div class="top">${avatar(o.merchant)}<div class="grow"><div class="title">${esc(o.merchant)}</div><div class="sub">${esc(o.item)}</div></div><div style="text-align:right"><div class="num">${usd(o.priceUsd)}</div><span class="tag bad">refused · ${esc(o.refusedBy)}</span></div></div><div class="body"><p><b style="font-weight:400">${esc(REASON[o.code] ?? o.code)}.</b> ${esc(o.explanation)}</p>${o.note ? `<div class="note-line">${esc(o.note)}</div>` : ""}</div><details class="why"><summary>code</summary><div class="trace">${esc(o.code)}${o.explanationId && !isMock(o.explanationId) ? ` · SERV request ${esc(o.explanationId)}` : ""}</div></details>`, "bad");
     }
     case "fallback":
-      return add(`<div class="top">${avatar(e.alternative.product.shopName)}<div class="grow"><div class="title">${esc(e.alternative.product.shopName)} sells the same ${esc(e.alternative.product.title)}</div><div class="sub">${usd(e.alternative.product.priceUsd)}, under a separate limit you approve</div></div><span class="tag warn">stand-in</span></div>`);
+      return add(`<div class="top">${avatar(e.alternative.product.shopName)}<div class="grow"><div class="title">${esc(e.alternative.product.shopName)} sells the same ${esc(e.alternative.product.title)}</div><div class="sub">${usd(e.alternative.product.priceUsd)}, under a separate limit you approve</div></div><span class="tag warn">${e.explanation ? "refusal-replace graph" : "stand-in"}</span></div>${e.explanation ? `<div class="body"><p>${esc(e.explanation)}</p></div>` : ""}`);
+    case "graph-failed":
+      return add(`<div class="title">SERV graph unavailable</div><div class="sub">${esc(e.error)}. The run continues with the step-by-step SERV calls.</div>`);
     case "stopped":
       return add(`<div class="title">Stopped</div><div class="sub">${esc(e.reason)}</div>`);
     default:
@@ -320,11 +323,12 @@ function doneCard(s, recorded = false) {
     </div>
     <div class="summary-line">${s.stoppedReason ? esc(s.stoppedReason) + ". " : ""}${s.quarantined.length} merchant${s.quarantined.length === 1 ? "" : "s"} quarantined, ${refused} payment${refused === 1 ? "" : "s"} refused, nothing sent to the burn address. PurseStrings' 0.5% fee on this run: ${usd(s.feeUsd)} (recorded, not charged).</div>
     <div class="buttons" style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap"><button class="btn" id="open-ledger">View this run's ledger</button><button class="btn" id="again">Run again</button></div>`, "accent");
-  $("#open-ledger").addEventListener("click", () => (recorded ? openRecordedLedger() : openLedger(s.runId)));
+  $("#open-ledger").addEventListener("click", () => (recorded ? openRecordedLedger(recorded) : openLedger(s.runId)));
   $("#again").addEventListener("click", () => { window.scrollTo({ top: $("#demo").offsetTop - 60, behavior: "smooth" }); startRun(); });
   $("#run").disabled = false;
   $("#run").textContent = "Run again";
   $("#replay").disabled = false;
+  $("#replay-graph").disabled = false;
   if (recorded) return;
   fetch(`/api/runs/${s.runId}/ledger`).then((r) => r.json()).then(({ entries }) => fillAgentCard(entries, "From your run just now."));
   loadChain();
@@ -338,11 +342,16 @@ async function openLedger(runId) {
   const { entries, chain } = await (await fetch(`/api/runs/${runId}/ledger`)).json();
   $("#drawer-content").innerHTML = `<div class="chain-pill ${chain.ok ? "" : "broken"}" style="margin-top:16px"><b>● ${chain.ok ? "Intact" : "Broken"}</b> ${chain.ok ? `${chain.chained} chained entries in this demo's ledger` : esc(chain.reason)}</div><table class="ledger-table">${ledgerRows(entries)}</table>`;
 }
-async function openRecordedLedger() {
-  $("#drawer-title").textContent = "Recorded run · SERV live";
+const RECORDINGS = {
+  serv: { run: "/api/recorded", stream: "/api/recorded-stream", label: "Recorded run · SERV live" },
+  graph: { run: "/api/recorded-graph", stream: "/api/recorded-graph-stream", label: "Recorded run · SERV graphs live" },
+};
+async function openRecordedLedger(kind = "serv") {
+  const rec = RECORDINGS[kind] ?? RECORDINGS.serv;
+  $("#drawer-title").textContent = rec.label;
   $("#drawer").classList.add("open");
   $("#drawer-bg").classList.add("open");
-  const { entries, note } = await (await fetch("/api/recorded")).json();
+  const { entries, note } = await (await fetch(rec.run)).json();
   $("#drawer-content").innerHTML = `<p class="muted" style="font-size:14px;margin:16px 6px 0">${esc(note)}</p><table class="ledger-table">${ledgerRows(entries)}</table>`;
 }
 const closeDrawer = () => { $("#drawer").classList.remove("open"); $("#drawer-bg").classList.remove("open"); };
@@ -376,22 +385,31 @@ async function startRun() {
 }
 $("#run").addEventListener("click", startRun);
 
-/** Plays back a real run of this demo recorded with SERV live, at a readable pace. */
-async function replay() {
+/** Plays back a real run of this demo recorded with SERV live (or with its SERV graphs), at a readable pace. */
+async function replay(kind = "serv") {
+  const rec = RECORDINGS[kind];
   $("#run").disabled = true;
   $("#replay").disabled = true;
+  $("#replay-graph").disabled = true;
   feed.innerHTML = "";
   pending("Loading the recorded run…");
-  const { messages, note } = await (await fetch("/api/recorded-stream")).json();
+  const res = await fetch(rec.stream);
   feed.innerHTML = "";
-  add(`<div class="eyebrow">Recorded run · SERV live</div><div class="sub" style="margin-top:6px">${esc(note)}</div>`, "accent");
+  if (!res.ok) {
+    add(`<div class="title">No recorded run</div>`, "bad");
+    $("#run").disabled = $("#replay").disabled = $("#replay-graph").disabled = false;
+    return;
+  }
+  const { messages, note } = await res.json();
+  add(`<div class="eyebrow">${esc(rec.label)}</div><div class="sub" style="margin-top:6px">${esc(note)}</div>`, "accent");
   for (const msg of messages) {
-    await enqueue(msg, true);
+    await enqueue(msg, kind);
     if (msg.type === "confirm") await new Promise((r) => setTimeout(r, 1200));
   }
   $("#run").disabled = false;
 }
-$("#replay").addEventListener("click", replay);
+$("#replay").addEventListener("click", () => replay("serv"));
+$("#replay-graph").addEventListener("click", () => replay("graph"));
 document.querySelectorAll('a[href="#demo"]').forEach((a) => a.addEventListener("click", () => setTimeout(() => $("#task").focus({ preventScroll: true }), 600)));
 
 $("#task").value = "Buy the cheapest 1GB data bundle under $0.50 for +2348012345678 and book a ride from Yaba to Victoria Island";

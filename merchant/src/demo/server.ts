@@ -57,7 +57,15 @@ export function createDemoApp(options: DemoOptions = {}) {
   const stateDir = options.stateDir ?? join(tmpdir(), "pursestrings-demo");
   mkdirSync(stateDir, { recursive: true });
   const config = loadConfig({
-    env: { PURSESTRINGS_STATE_DIR: stateDir, KPASS_MODE: "sim", SERV_MODE: env.DEMO_SERV_MODE === "live" ? "live" : "mock", SERV_API_KEY: env.DEMO_SERV_MODE === "live" ? env.SERV_API_KEY : undefined, SERV_CACHE: "0" },
+    env: {
+      PURSESTRINGS_STATE_DIR: stateDir,
+      KPASS_MODE: "sim",
+      SERV_MODE: env.DEMO_SERV_MODE === "live" ? "live" : "mock",
+      SERV_API_KEY: env.DEMO_SERV_MODE === "live" ? env.SERV_API_KEY : undefined,
+      SERV_CACHE: "0",
+      // Graphs need live SERV; DEMO_SERV_GRAPHS=on records a graph run (graphs/README.md).
+      SERV_GRAPHS: env.DEMO_SERV_MODE === "live" ? env.DEMO_SERV_GRAPHS : undefined,
+    },
     cwd: stateDir,
     resolveBin: () => undefined,
   });
@@ -79,6 +87,9 @@ export function createDemoApp(options: DemoOptions = {}) {
   // A real run of this demo with SERV live, so visitors can see SERV's own output.
   const recorded = readJson("recorded-run.json");
   const recordedStream = readJson("recorded-stream.json");
+  // The same demo recorded with its decisions running as the two SERV graphs.
+  const recordedGraph = readJson("recorded-graph-run.json");
+  const recordedGraphStream = readJson("recorded-graph-stream.json");
 
   const push = (run: DemoRun, message: Message) => {
     run.messages.push(message);
@@ -188,6 +199,8 @@ export function createDemoApp(options: DemoOptions = {}) {
 
   app.get("/api/recorded", (c) => (recorded ? c.json(recorded) : c.json({ error: "no recorded run" }, 404)));
   app.get("/api/recorded-stream", (c) => (recordedStream ? c.json(recordedStream) : c.json({ error: "no recorded run" }, 404)));
+  app.get("/api/recorded-graph", (c) => (recordedGraph ? c.json(recordedGraph) : c.json({ error: "no recorded graph run" }, 404)));
+  app.get("/api/recorded-graph-stream", (c) => (recordedGraphStream ? c.json(recordedGraphStream) : c.json({ error: "no recorded graph run" }, 404)));
 
   app.use("/*", serveStatic({ root: relative(process.cwd(), PUBLIC_DIR) || "." }));
   app.get("/", serveStatic({ path: join(relative(process.cwd(), PUBLIC_DIR) || ".", "index.html") }));

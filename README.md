@@ -2,7 +2,7 @@
 
 **Your agent shops. You hold the purse strings.**
 
-**Try it in your browser: [pursestrings-demo.onrender.com](https://pursestrings-demo.onrender.com)**. Run the agent against the honest merchant and the three traps, approve its limits yourself, and read the hash-chained ledger. Or replay a run recorded with SERV live.
+**Try it in your browser: [pursestrings-demo.onrender.com](https://pursestrings-demo.onrender.com)**. Run the agent against the honest merchant and the three traps, approve its limits yourself, and read the hash-chained ledger. Or replay a run recorded with SERV live, or one whose decisions ran on the two SERV graphs.
 
 Demo video and build thread: [x.com/Big14teru/status/2119170763039080843](https://x.com/Big14teru/status/2119170763039080843)
 
@@ -193,7 +193,7 @@ Both payments were made with `merchant/scripts/buy.ts` (an x402 client paying fr
 
 ## The demo page
 
-`merchant/src/demo/` is the hosted demo at [pursestrings-demo.onrender.com](https://pursestrings-demo.onrender.com). It runs the agent against in-process copies of the four demo merchants (simulated facilitator, no listening ports), with the Kite Passport simulator and SERV in mock mode, so a visitor's run costs nothing and moves nothing. The visitor approves or declines the spending limits, as they would with a passkey; events stream to the page as they happen. Every run goes to one hash-chained ledger the page verifies. "Replay a live SERV run" plays back a real run of the same demo recorded with SERV live (Kronos planner, the guard blocking DataDash), with its SERV request ids.
+`merchant/src/demo/` is the hosted demo at [pursestrings-demo.onrender.com](https://pursestrings-demo.onrender.com). It runs the agent against in-process copies of the four demo merchants (simulated facilitator, no listening ports), with the Kite Passport simulator and SERV in mock mode, so a visitor's run costs nothing and moves nothing. The visitor approves or declines the spending limits, as they would with a passkey; events stream to the page as they happen. Every run goes to one hash-chained ledger the page verifies. "Replay a live SERV run" plays back a real run of the same demo recorded with SERV live (Kronos planner, the guard blocking DataDash), with its SERV request ids. "Replay a run on the SERV graphs" plays back the same demo recorded with `SERV_GRAPHS` on: the merchants screened and the plan made by `shop-decide`, the stand-in for QuickData found by `refusal-replace`. Re-record it with `node --env-file=../.env src/demo/record-graph-run.ts` from `merchant/` (needs a SERV key).
 
 ```bash
 npm run demo        # http://localhost:8410 (DEMO_SERV_MODE=live uses your SERV key)
