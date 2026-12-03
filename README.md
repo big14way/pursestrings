@@ -14,7 +14,7 @@ PurseStrings is a shopping and payments agent bounded by a Kite Agent Passport s
 | --- | --- |
 | Graph Sharding runs the main operations; more than one graph | `shop-decide` replaces screening and planning, `refusal-replace` the replacement after a refusal: [graphs/README.md](graphs/README.md), `src/graphs.ts`, `runGraph` in `src/serv/client.ts` |
 | Code where possible, decisions and agents with the right model per step | [graphs/README.md, "Which step runs as what"](graphs/README.md#which-step-runs-as-what) |
-| Post on X showing the console and the graph | linked here once posted |
+| Post on X showing the console and the graph | [x.com/Big14teru/status/2128281676094529737](https://x.com/Big14teru/status/2128281676094529737): both graphs in the console, the heatmap and the runs list |
 
 ## Status
 
