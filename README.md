@@ -16,6 +16,22 @@ PurseStrings is a shopping and payments agent bounded by a Kite Agent Passport s
 | Code where possible, decisions and agents with the right model per step | [graphs/README.md, "Which step runs as what"](graphs/README.md#which-step-runs-as-what) |
 | Post on X showing the console and the graph | [x.com/Big14teru/status/2128281676094529737](https://x.com/Big14teru/status/2128281676094529737): both graphs in the console, the heatmap and the runs list |
 
+The post's full text (X cuts it at 280 characters until "Show more"):
+
+> PurseStrings now runs on @openservai Graph Sharding: two SERV graphs make my shopping agent's decisions before it pays.
+>
+> shop-decide: screen merchants for injection, plan the purchase
+> refusal-replace: after a refused payment, find the same item elsewhere
+>
+> 17 steps, split by what each needs:
+> - 7 scripts: injection scan, budget maths, plan validation, same-item search
+> - 2 Jev decisions: which plan; ready, partial or nothing
+> - 8 agents: GPT-5.4 Mini where merchant text is read or a plan built, Nano where a summary is written
+>
+> Simulate found two bugs (an invented email, a text fact compared as a number); both fixed in the code steps. Payments stay in code: every graph answer is checked again before Kite Passport pays.
+>
+> github.com/big14way/pursestrings/tree/main/graphs
+
 ## Status
 
 Built for SERV Hackathon Edition 02 (Kite track). Working today:
