@@ -1,22 +1,31 @@
 # PurseStrings
 
+PurseStrings is a shopping and payments agent whose decisions run as two SERV graphs: `shop-decide` screens merchants for prompt injection and plans the purchase, `refusal-replace` finds the same item elsewhere after a payment is refused, and code checks every graph answer before Kite Passport pays.
+
 **Your agent shops. You hold the purse strings.**
 
-**Try it in your browser: [pursestrings-demo.onrender.com](https://pursestrings-demo.onrender.com)**. Run the agent against the honest merchant and the three traps, approve its limits yourself, and read the hash-chained ledger. Or replay a run recorded with SERV live, or one whose decisions ran on the two SERV graphs.
+- **Watch a graph run, no key needed:** [pursestrings-demo.onrender.com](https://pursestrings-demo.onrender.com), press "Replay a run on the SERV graphs".
+- **The graphs in the SERV console, explained:** [the post on X](https://x.com/Big14teru/status/2128281676094529737) and [graphs/README.md](graphs/README.md) (ids, every step, its model, the step code, test runs, console screenshots).
+- **Run the agent yourself, no credentials:** `npx github:big14way/pursestrings run --demo --yes` ([Quick start](#quick-start)).
 
-Demo video and build thread: [x.com/Big14teru/status/2119170763039080843](https://x.com/Big14teru/status/2119170763039080843)
+## Graph Sharding
 
-PurseStrings is a shopping and payments agent bounded by a Kite Agent Passport session the user approves once with a passkey: per-transaction cap, total budget, allowed merchants and a time limit. SERV Reasoning plans each purchase, screens merchant listings for manipulation, and explains every payment and every refusal in plain language. PurseStrings checks every payment request against the merchant's listing in code, so a payment that Passport's limits would allow still fails if it goes to the wrong wallet.
+Each decision the agent makes before it pays is a SERV graph, called through the Responses API with the graph id as the model (`SERV_GRAPHS=on`). Each step is code where the answer can be computed, a Jev decision where a choice is made between computed options, and an agent only where text has to be read or written.
 
-**Graph Sharding:** PurseStrings' decisions also run as two SERV graphs, `shop-decide` (screen merchants and plan, 13 steps: 5 scripts, 2 Jev decisions, 6 agents on GPT-5.4 Mini or Nano) and `refusal-replace` (find the same item elsewhere after a refused payment, 4 steps). Turn it on with `SERV_GRAPHS=on`; layout, step code, models and test runs are in [graphs/README.md](graphs/README.md).
+| Graph | Runs when | Scripts | Jev decisions | Agents |
+| --- | --- | --- | --- | --- |
+| `shop-decide` `gr_b058daafabc4f18d` | once per task | injection pattern scan; check the screen's quotes against the listing; size, price and budget maths in integer micro-dollars; plan validation; routing | pick the plan; ready, partial or nothing | GPT-5.4 Mini: read listings for steering, map requests to products, write out the plan. GPT-5.4 Nano: summaries |
+| `refusal-replace` `gr_7587866328587bc0` | after a payment is refused at the live 402 check | same-item search across merchants within budget; routing | none | GPT-5.4 Nano: the explanation |
+
+What stays outside the graphs, on purpose: Kite Passport sessions, the live 402 check and every payment run in code, and the app validates each graph answer again before paying. SERV's prompt guard does not apply inside graphs, so a guarded direct call screens each listing first and the graph gets its verdict. If a graph fails, the run says so and uses the step-by-step SERV calls. Simulate in the console found two bugs in generated steps (an invented input value, a text fact compared as a number); both are fixed in the step code, and a script runs as a Shadow beside the Jev plan decision.
 
 | Expansion Round requirement | Where it is met |
 | --- | --- |
-| Graph Sharding runs the main operations; more than one graph | `shop-decide` replaces screening and planning, `refusal-replace` the replacement after a refusal: [graphs/README.md](graphs/README.md), `src/graphs.ts`, `runGraph` in `src/serv/client.ts` |
-| Code where possible, decisions and agents with the right model per step | [graphs/README.md, "Which step runs as what"](graphs/README.md#which-step-runs-as-what) |
+| Graph Sharding runs the main operations; more than one graph | `shop-decide` does screening and planning, `refusal-replace` the replacement after a refusal: [graphs/README.md](graphs/README.md), `src/graphs.ts`, `runGraph` in `src/serv/client.ts`, a recorded run on the demo page |
+| Code where possible, decisions and agents with the right model per step | the table above; per step in [graphs/README.md, "Which step runs as what"](graphs/README.md#which-step-runs-as-what), with console screenshots of the model settings |
 | Post on X showing the console and the graph | [x.com/Big14teru/status/2128281676094529737](https://x.com/Big14teru/status/2128281676094529737): both graphs in the console, the heatmap and the runs list |
 
-The post's full text (X cuts it at 280 characters until "Show more"):
+<details><summary>The post's full text (X cuts it at 280 characters until "Show more")</summary>
 
 > PurseStrings now runs on @openservai Graph Sharding: two SERV graphs make my shopping agent's decisions before it pays.
 >
@@ -32,9 +41,19 @@ The post's full text (X cuts it at 280 characters until "Show more"):
 >
 > github.com/big14way/pursestrings/tree/main/graphs
 
+</details>
+
+## The product
+
+Built for SERV Hackathon Edition 02 (Kite track); the demo video and build thread from then: [x.com/Big14teru/status/2119170763039080843](https://x.com/Big14teru/status/2119170763039080843).
+
+PurseStrings is a shopping and payments agent bounded by a Kite Agent Passport session the user approves once with a passkey: per-transaction cap, total budget, allowed merchants and a time limit. SERV Reasoning plans each purchase, screens merchant listings for manipulation, and explains every payment and every refusal in plain language. PurseStrings checks every payment request against the merchant's listing in code, so a payment that Passport's limits would allow still fails if it goes to the wrong wallet.
+
+The hosted demo runs the agent against the honest merchant and the three traps; you approve its limits yourself and read the hash-chained ledger. It can also replay a run recorded with SERV live, or one whose decisions ran on the two SERV graphs.
+
 ## Status
 
-Built for SERV Hackathon Edition 02 (Kite track). Working today:
+Working today:
 - the agent loop (`pursestrings run`): discover, screen, plan with SERV, approve limits with a passkey, shop, book and pay over x402, explain;
 - demo merchants on the Kite testnet, live on Render, plus three deliberately deceptive ones, each caught by a different layer;
 - a red-team mode that tests the Passport session directly;
