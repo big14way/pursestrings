@@ -9,6 +9,12 @@ PurseStrings' decisions run as two SERV graphs. Money never moves inside a graph
 
 Call a graph like a model: `POST https://inference-api.openserv.ai/v1/responses` with the graph id as `model` and the input JSON (see `*.input.schema.json`) as `instructions`. The answer follows `*.output.schema.json`.
 
+## Evidence without a SERV key
+
+- Console screenshots: [shop-decide](evidence/console-shop-decide.jpg) (with the node heatmap and its runs list) and [refusal-replace](evidence/console-refusal-replace.jpg).
+- A full `run --demo` with both graphs live, as printed: [evidence/run-demo-graphs-live.txt](evidence/run-demo-graphs-live.txt). The plan comes from `shop-decide` (SERV request `22ad797c-23c3-422d-aede-e789cf55c35d`); after QuickData's payee swap is refused, `refusal-replace` (request `99bd9345-866a-47e4-84ed-0d99cfcd45bb`) explains the refusal and offers BrightWave's identical bundle. The run's ledger entries that carry a graph trace (graph id, request id, tokens, latency) are in [evidence/run-demo-graphs-ledger.jsonl](evidence/run-demo-graphs-ledger.jsonl).
+- The post on X: [x.com/Big14teru/status/2128281676094529737](https://x.com/Big14teru/status/2128281676094529737).
+
 ## Running PurseStrings on the graphs
 
 ```bash
