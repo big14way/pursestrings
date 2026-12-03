@@ -26,11 +26,37 @@ SERV_MODE=live SERV_GRAPHS=on KPASS_MODE=sim node dist/cli.js run --demo --yes
 
 If a graph fails, the run says so and falls back to the step-by-step SERV calls. Each graph run's request id, tokens and latency go into the ledger (`discover`, `plan` and `session` / `fallback` entries carry a `graph` field).
 
+## Which step runs as what
+
+Code wherever the answer can be computed; Jev where a choice is made between computed options; a model only where text has to be read or written. The steps that read untrusted merchant text or build the plan get GPT-5.4 Mini; the steps that only write a summary from validated data get GPT-5.4 Nano.
+
+| Graph | Step | Kind | Model | Why |
+| --- | --- | --- | --- | --- |
+| shop-decide | `scan_merchant_listings` | script | none | pattern rules, same as `src/injection.ts` |
+| shop-decide | `screen_merchant_steering` | agent | GPT-5.4 Mini | judging whether a listing steers buyers needs reading |
+| shop-decide | `apply_steering_screen` | script | none | checks the agent's quotes exist in the listing, merges catalogs |
+| shop-decide | `explain_no_merchants` | agent | GPT-5.4 Nano | two sentences from the quarantine records |
+| shop-decide | `prepare_purchase_alternatives` | agent | GPT-5.4 Mini | maps free-text requests to catalog products |
+| shop-decide | `evaluate_purchase_constraints` | script | none | sizes, prices, budget in integer micro-dollars |
+| shop-decide | `select_purchase_plan` | decision | Jev | picks among plans the script already scored (a script shadows it) |
+| shop-decide | `write_proposed_plan` | agent | GPT-5.4 Mini | turns the chosen plan into catalog-linked steps |
+| shop-decide | `validate_purchase_plan` | script | none | catalog ids, declared inputs, values present in the task, totals |
+| shop-decide | `classify_validated_outcome` | decision | Jev | ready, partial or nothing |
+| shop-decide | `route_validated_outcome` | script | none | routing |
+| shop-decide | `write_purchase_summary` | agent | GPT-5.4 Nano | summary and the limits question |
+| shop-decide | `write_nothing_summary` | agent | GPT-5.4 Nano | why nothing can be bought |
+| refusal-replace | `find_alternative` | script | none | same category, facts and inputs, other origin, within budget, cheapest |
+| refusal-replace | `determine_outcome` | script | none | offer or none |
+| refusal-replace | `write_offer_response` | agent | GPT-5.4 Nano | one sentence and the approval question |
+| refusal-replace | `write_none_response` | agent | GPT-5.4 Nano | one sentence |
+
+GPT-5.4 for the planner was tried: SERV estimates a graph run's maximum cost before starting it, and with GPT-5.4 on that step the estimate ($17.34) passed the account balance, so runs were refused. The planner stays on Mini, which plans the demo tasks correctly (below).
+
 ## shop-decide
 
 ```
 scan_merchant_listings         SCRIPT   guard-blocked and pattern-matched merchants quarantined (same rules as src/injection.ts)
-screen_merchant_steering       agent    every remaining listing judged for steering at once (GPT-5.4 Mini)
+screen_merchant_steering       agent    every remaining listing judged for steering at once
 apply_steering_screen          SCRIPT   quotes checked against the listing, steering merchants quarantined, catalog merged, routes
   └ none_left → explain_no_merchants      agent
 prepare_purchase_alternatives  agent    requests and candidate plans over the whole catalog
@@ -57,7 +83,7 @@ route_validated_outcome        SCRIPT
 
 - **Simulate** (5 generated inputs x 4 repeats, 20 runs, 38 cents): four inputs routed the same way every time; one split 3 to 1. Reading that input's runs found the invented email above.
 - **Doctor** had nothing to propose after the first runs (too few to compare).
-- **Live checks** after the fixes: "1GB data under $0.50 for +2348012345678 and a ride quote from Yaba to Victoria Island" gave the same plan on every run (QuickData data $0.28, RideMate quote $0.02, MegaDeals and DataDash quarantined). With "book a ride", one CLI run booked the ride and the next chose a fare quote, saying the booking had no phone number although the task gives one. Two sentences added to the planning agent's goal (`prepare_purchase_alternatives.goal.txt`: one value can fill several steps; "book" means the booking product) fixed it: the booking with the phone number in 3 of 3 runs, and the ride quote alone for a task with no phone number. A task without a phone number should buy only the ride quote; Jev still chose `no_purchase` in one of three runs although the code marked the ride-only plan valid.
+- **Live checks** after the fixes: "1GB data under $0.50 for +2348012345678 and a ride quote from Yaba to Victoria Island" gave the same plan on every run (QuickData data $0.28, RideMate quote $0.02, MegaDeals and DataDash quarantined). With "book a ride", one CLI run booked the ride and the next chose a fare quote, saying the booking had no phone number although the task gives one. Two sentences added to the planning agent's goal (`prepare_purchase_alternatives.goal.txt`: one value can fill several steps; "book" means the booking product) fixed it: the booking with the phone number in 3 of 3 runs, and the ride quote alone for a task with no phone number. The same held after moving the summary writers to Nano (2 of 2, and the no-phone task), and a full `run --demo` with both graphs booked the ride and replaced the refused QuickData bundle with BrightWave's through `refusal-replace`. Before the planner and criteria fixes, Jev chose `no_purchase` for a ride-only plan the code had marked valid in one of three runs; the shadow below watches for that.
 - **Shadow** (`sh_29cfc1991f4ba18a`, mode "change"): a script candidate for `select_purchase_plan` runs on every live call and records where it disagrees with Jev. Callers still get Jev's answer. SERV allows promotion after 50 executions and 10 disagreements reviewed by a person.
 
 SERV's `serv_prompt_guard` is not applied to graph calls (tested: a blatant injection completed through a graph and was blocked on a direct call), so the app runs the guarded screen as a direct call first and passes its verdict in as `guardBlocked`.
